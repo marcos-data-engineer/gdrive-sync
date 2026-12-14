@@ -1,236 +1,132 @@
 # gdrive-sync
 
-Sincronização bidirecional entre um diretório Linux local e o Google Drive — gerenciada por um único script interativo em Bash.
+Bidirectional sync between a local Linux directory and Google Drive — managed by a single interactive Bash script.
 
-A ferramenta utiliza [rclone bisync](https://rclone.org/bisync/), [inotify-tools](https://github.com/inotify-tools/inotify-tools), systemd e cron para manter a sincronização contínua entre um diretório local e uma pasta no Google Drive. Alterações locais são enviadas em poucos segundos; alterações remotas são baixadas conforme um agendamento configurável.
+This tool uses [rclone bisync](https://rclone.org/bisync/), [inotify-tools](https://github.com/inotify-tools/inotify-tools), `systemd`, and `cron` to keep a local folder and a Google Drive folder continuously in sync. Local changes are pushed within seconds; remote changes are pulled on a configurable schedule.
 
-Arquivo local salvo  ──►  inotify detecta  ──►  debounce (5s)  ──►  rclone bisync  ──►  Drive atualizado
-
-Cron executa (N min) ──►  rclone bisync    ──►  Diretório local atualizado
-
-
----
-
-## Funcionalidades
-
-- **Arquivo único e sem dependências manuais** — um arquivo `.sh` que instala o `rclone` e o `inotify-tools` automaticamente.
-- **Menu interativo** — adicione, liste, edite, remova e monitore rotinas de sincronização sem memorizar comandos.
-- **Sincronização bidirecional** — sincronia completa local ↔ Drive via `rclone bisync`.
-- **Envio instantâneo (Local → Drive)** — o `inotifywait` monitora alterações em tempo real com intervalo de estabilização (*debounce* de 5s).
-- **Download agendado (Drive → Local)** — o cron busca atualizações remotas no intervalo configurado.
-- **Resolução de conflitos** — o arquivo mais recente prevalece (`--conflict-resolve newer`); versões antigas são renomeadas e preservadas.
-- **Controle de bloqueio e trava (Lock & Debounce)** — previne execuções sobrepostas e bloqueios por limite de requisições na API do Google.
-- **Rotação automática de logs** — logs são rotacionados ao atingir 50 MB.
-- **Gerenciamento via Systemd** — o serviço de monitoramento persiste após reinicializações do sistema; controle via `systemctl`.
-- **Múltiplos perfis** — gerencie vários pares independentes de pastas/Drive simultaneamente.
-- **Segurança e isolamento** — execução em nível de usuário (nunca como root), limpeza de cache individualizada e endurecimento de permissões no systemd.
+```text
+Local file saved  ──►  inotify detects  ──►  debounce (5s)  ──►  rclone bisync  ──►  Drive updated
+Cron runs (N min) ──►  rclone bisync    ──►  Local directory updated
+```
 
 ---
 
-## Requisitos do Sistema
+## Features
 
-| Requisito | Notas |
+- **Single file, zero manual dependencies** — one `.sh` script that checks and installs `rclone` and `inotify-tools` automatically.
+- **Interactive menu** — add, list, edit, remove, and monitor sync profiles without memorizing CLI flags.
+- **Bidirectional sync** — full local ↔ Google Drive synchronization via `rclone bisync`.
+- **Instant push (Local → Drive)** — `inotifywait` monitors changes in real time with a 5-second debounce window.
+- **Scheduled pull (Drive → Local)** — `cron` pulls remote changes at your chosen interval.
+- **Safe conflict resolution** — newest file wins (`--conflict-resolve newer`); older versions are renamed and preserved.
+- **Lock & debounce protection** — prevents overlapping runs and Google API rate-limit issues.
+- **Automatic log rotation** — logs rotate automatically at 50 MB.
+- **Systemd service management** — watcher services persist across reboots and are controlled via `systemctl --user`.
+- **Multiple profiles** — manage multiple independent local/Drive folder pairs at once.
+- **User-level security** — runs as a regular user (never as root) with isolated cache and hardened `systemd` permissions.
+
+---
+
+## System Requirements
+
+| Requirement | Notes |
 |---|---|
-| **Sistema Operacional** | Fedora 38+, Ubuntu 20.04+, Debian 11+ ou qualquer distribuição Linux com systemd |
-| **Bash** | Versão 4.4+ |
-| **Acesso à Internet** | Necessário para comunicação com a API do Google Drive |
-| **Conta Google** | Com acesso à pasta destino no Drive |
-| **Projeto no Google Cloud** | Gratuito — consulte o [guia de configuração abaixo](#configuração-de-credenciais-na-api-do-google) |
+| **Operating System** | Fedora 38+, Ubuntu 20.04+, Debian 11+, or any Linux distro with `systemd` |
+| **Bash** | Version 4.4+ |
+| **Internet Access** | Required for Google Drive API communication |
+| **Google Account** | With access to the target Drive folder |
+| **Google Cloud Project** | Free tier — see the [Google API credentials setup guide](#google-api-credentials-setup) below |
 
-Todas as dependências secundárias (`rclone`, `inotify-tools`, `curl`) são verificadas e instaladas automaticamente na primeira execução.
+Secondary dependencies (`rclone`, `inotify-tools`, `curl`) are verified and installed automatically on first run.
 
 ---
 
-## Início Rápido
+## Quick Start
 
 ```bash
-# Clonar o repositório
-git clone [https://github.com/marcos-data-engineer/gdrive-sync.git](https://github.com/marcos-data-engineer/gdrive-sync.git)
+# Clone the repository
+git clone https://github.com/marcos-data-engineer/gdrive-sync.git
 cd gdrive-sync
 
-# Conceder permissão de execução
+# Make the script executable
 chmod +x gdrive-sync.sh
 
-# Executar o gerenciador
+# Launch the interactive manager
 ./gdrive-sync.sh
-Antes de adicionar o primeiro perfil de sincronização, obtenha as credenciais da API do Google conforme o guia a seguir.
+```
 
-Configuração de Credenciais na API do Google
-É necessário obter um Client ID e um Client Secret criando um aplicativo do tipo "Desktop App" no Google Cloud Console. Essas credenciais autorizam o rclone a se conectar à sua conta do Google Drive.
+Before adding your first sync profile, create your Google API credentials following the steps below.
 
-Passo 1 — Criar um Projeto no Google Cloud
-Acesse o Google Cloud Console.
+---
 
-Faça login com a conta Google que possui acesso à pasta do Drive.
+## Google API Credentials Setup
 
-Clique no menu suspenso de projetos no canto superior esquerdo.
+You need a **Client ID** and **Client Secret** from a "Desktop App" OAuth client in Google Cloud Console so `rclone` can connect to your Google Drive account.
 
-Clique em Novo Projeto.
+1. **Create a Google Cloud Project** at [Google Cloud Console](https://console.cloud.google.com/) (e.g. `gdrive-sync`).
+2. **Enable Google Drive API** at **APIs & Services → Library** (`https://console.cloud.google.com/apis/library`).
+3. **Configure OAuth Consent Screen** at `https://console.cloud.google.com/apis/credentials/consent`:
+   - User Type: **External**
+   - Add scope `.../auth/drive`
+   - Add your Gmail / Google Workspace email under **Test users**.
+4. **Create Client ID and Client Secret** at `https://console.cloud.google.com/apis/credentials` (**+ Create Credentials → OAuth client ID → Desktop app**).
+5. **Copy the Target Drive Folder ID** from the end of the Google Drive URL after `/folders/`:
+   ```text
+   https://drive.google.com/drive/folders/1aBcDeFgHiJkLmNoPqRsTuVwXyZ012345
+                                           └───────────── Folder ID ─────────────┘
+   ```
+6. **Run the script** and choose `1) Add new sync`:
+   ```bash
+   ./gdrive-sync.sh
+   ```
 
-Defina um nome (ex: gdrive-sync) e clique em Criar.
+---
 
-Garanta que o novo projeto esteja selecionado no menu superior.
+## Usage
 
-Passo 2 — Ativar a Google Drive API
-No menu lateral esquerdo, navegue até APIs e Serviços → Biblioteca.
-
-Link direto: https://console.cloud.google.com/apis/library
-
-Pesquise por Google Drive API.
-
-Selecione a API e clique no botão Ativar.
-
-Passo 3 — Configurar a Tela de Consentimento OAuth
-Acesse APIs e Serviços → Tela de consentimento OAuth.
-
-Link direto: https://console.cloud.google.com/apis/credentials/consent
-
-Selecione o tipo de usuário Externo e clique em Criar.
-
-Preencha os campos obrigatórios:
-
-Nome do app: gdrive-sync
-
-E-mail para suporte do usuário: Seu e-mail
-
-Dados de contato do desenvolvedor: Seu e-mail
-
-Clique em Salvar e continuar.
-
-Na etapa de Escopos, clique em Adicionar ou remover escopos:
-
-Filtre por drive.
-
-Marque a opção .../auth/drive (Ver, editar, criar e excluir todos os seus arquivos do Google Drive).
-
-Clique em Atualizar e depois em Salvar e continuar.
-
-Na etapa de Usuários de teste, clique em + Add Users:
-
-Adicione o seu endereço de e-mail do Gmail / Google Workspace.
-
-Clique em Adicionar e depois em Salvar e continuar.
-
-Passo 4 — Criar o Client ID e Client Secret
-Acesse APIs e Serviços → Credenciais.
-
-Link direto: https://console.cloud.google.com/apis/credentials
-
-Clique em + Criar credenciais no topo e escolha ID do cliente OAuth.
-
-No campo Tipo de aplicativo, escolha App para Computador.
-
-Informe um nome (ex: gdrive-sync-client) e clique em Criar.
-
-O painel exibirá o seu Client ID e o seu Client Secret. Copie ambos os valores.
-
-Passo 5 — Obter o ID da Pasta do Google Drive
-Abra o Google Drive no navegador.
-
-Acesse a pasta que deseja sincronizar.
-
-Copie o código exibido no final da URL após /folders/:
-
-Plaintext
-[https://drive.google.com/drive/folders/1aBcDeFgHiJkLmNoPqRsTuVwXyZ012345](https://drive.google.com/drive/folders/1aBcDeFgHiJkLmNoPqRsTuVwXyZ012345)
-                                        └───────────── Folder ID ─────────────┘
-Passo 6 — Executar a Sincronização
-Execute o script e selecione a opção 1) Add new sync:
-
-Bash
+### Interactive Menu
+```bash
 ./gdrive-sync.sh
-Cole o Client ID, Client Secret e Folder ID quando solicitado. O script abrirá o navegador para confirmar a autorização do dispositivo.
+```
 
-Modo de Uso
-Menu Interativo
-Bash
-./gdrive-sync.sh
-Plaintext
- ┌─────────────────────────────────────────────┐
- │    Google Drive Sync Manager  v0.2.0         │
- │    rclone bisync + inotify-tools            │
- └─────────────────────────────────────────────┘
-
- Perfis ativos:
-   ● meus-documentos
-   ● backups-projetos
-
- Menu
-     1) Adicionar nova sincronização   2) Listar configurações
-     3) Exibir status dos serviços     4) Editar configuração
-     5) Remover uma configuração       6) Visualizar logs
-     7) Executar sincronização manual  8) Testar conexão com o Drive
-     9) Configurações globais         10) Executar testes de integridade
-     0) Sair
-Comandos Via CLI (Não-Interativo)
-Bash
-# Verificação rápida de status
+### Non-Interactive CLI Commands
+```bash
+# Quick status check
 ./gdrive-sync.sh --status
 
-# Teste de conexão com o Drive para um perfil específico
-./gdrive-sync.sh --test-drive meus-documentos
+# Test Google Drive connection for a specific profile
+./gdrive-sync.sh --test-drive my-docs
 
-# Simulação (Dry-run)
+# Dry-run simulation
 ./gdrive-sync.sh --dry-run
 
-# Modo verboso com diagnósticos estendidos
+# Verbose diagnostics
 ./gdrive-sync.sh -v
 
-# Ajuda e versão
+# Help and version
 ./gdrive-sync.sh --help
 ./gdrive-sync.sh --version
-Gerenciamento de Serviços via Systemd
-Cada perfil criado gera um serviço systemd dedicado no usuário:
-
-Bash
-# Verificar status do serviço
-systemctl --user status gdrive-sync-meus-documentos
-
-# Parar a sincronização
-systemctl --user stop gdrive-sync-meus-documentos
-
-# Reiniciar a sincronização
-systemctl --user restart gdrive-sync-meus-documentos
-
-# Acompanhar logs em tempo real
-journalctl --user -u gdrive-sync-meus-documentos -f
-Arquitetura do Sistema
-Plaintext
-┌──────────────────────────────────────────────────────────────┐
-│  gdrive-sync.sh (Gerenciador Interativo)                     │
-│                                                              │
-│  Configura:                                                  │
-│   ├── Remote no rclone (Autenticação OAuth + ID da pasta)   │
-│   ├── Unidade do Systemd (Serviço do monitor inotify)        │
-│   └── Tarefa no Cron (Pull periódico do Drive)              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ Serviço Systemd ────────────────────────────────────────────┐
-│                                                              │
-│  inotifywait -m -r (Monitora alterações no diretório local) │
-│       │                                                      │
-│       ├── Alteração detectada                                │
-│       ├── Debounce (Aguarda 5s para estabilização)           │
-│       ├── Valida trava (Lock)                                │
-│       └── Executa rclone bisync local ↔ remoto               │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ Tarefa Cron ────────────────────────────────────────────────┐
-│                                                              │
-│  A cada N minutos:                                           │
-│    Executa rclone bisync local ↔ remoto                      │
-│    (Sincroniza alterações vindas da web/mobile no Drive)     │
-└──────────────────────────────────────────────────────────────┘
-Resolução de Conflitos
-Quando um mesmo arquivo é modificado em ambas as pontas entre os ciclos de sincronização:
-
-O arquivo com a data de alteração mais recente é mantido (--conflict-resolve newer).
-
-A versão anterior é salva com um sufixo numérico de segurança (--conflict-loser num), por exemplo: relatorio.docx.conflict1.
-
-Nenhuma alteração é sobrescrita sem backup automático.
-
-Licença
-Este projeto está licenciado sob a Licença MIT — consulte o arquivo LICENSE para obter mais detalhes.
-
 ```
+
+### Managing Services via Systemd
+```bash
+systemctl --user status gdrive-sync-my-docs
+systemctl --user stop gdrive-sync-my-docs
+systemctl --user restart gdrive-sync-my-docs
+journalctl --user -u gdrive-sync-my-docs -f
+```
+
+---
+
+## Conflict Resolution
+
+When the same file is modified on both sides between sync cycles:
+- The most recently modified file is kept (`--conflict-resolve newer`).
+- The older version is preserved with a numeric suffix (`--conflict-loser num`), e.g. `report.docx.conflict1`.
+- No change is overwritten without an automatic backup.
+
+---
+
+## License
+
+Licensed under the MIT License — see [LICENSE](LICENSE) for details.
